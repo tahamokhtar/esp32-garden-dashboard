@@ -1,0 +1,13 @@
+# Filled-in credentials
+secrets.h
+*.secrets.h
+firmware/**/secrets.h
+
+# Arduino build output
+build/
+*.bin
+*.elf
+
+# OS files
+.DS_Store
+Thumbs.db

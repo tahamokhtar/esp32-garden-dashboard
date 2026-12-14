@@ -1,0 +1,1104 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESP32 Garden — IoT Environment Dashboard</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Cairo', 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #0b1120;
+      color: #e2e8f0;
+    }
+    html[lang="en"] body {
+      font-family: 'Inter', 'Cairo', system-ui, -apple-system, sans-serif;
+    }
+    .glass-card {
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(51, 65, 85, 0.7);
+      backdrop-filter: blur(10px);
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed bottom-4 left-4 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+  <!-- Top Navigation / Header -->
+  <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+          <i data-lucide="sprout" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-base sm:text-lg font-bold text-white tracking-tight" data-i18n="appTitle">لوحة تحكم الحديقة الذكية</h1>
+            <span class="px-2 py-0.5 text-xs font-mono rounded-full bg-slate-800 text-emerald-400 border border-slate-700">esp32-garden</span>
+          </div>
+          <p class="text-xs text-slate-400 flex items-center gap-2 mt-0.5">
+            <span id="statusDot" class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span id="statusText" data-i18n="statusSim">محاكاة حية (كل 5 ثوانٍ)</span>
+            <span class="text-slate-600">•</span>
+            <span class="font-mono text-[11px] text-slate-400">DHT11 + Soil ADC</span>
+          </p>
+        </div>
+      </div>
+
+      <!-- Toolbar Controls -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <button id="toggleStreamBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer">
+          <i data-lucide="pause" class="w-3.5 h-3.5" id="streamIcon"></i>
+          <span id="streamLabel" data-i18n="pauseBtn">إيقاف مؤقت</span>
+        </button>
+
+        <select id="windowSelect" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 border border-slate-700 text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer">
+          <option value="12" data-i18n="win1m">آخر دقيقة (12 قراءة)</option>
+          <option value="30" selected data-i18n="win2m">آخر دقيقتين (30 قراءة)</option>
+          <option value="60" data-i18n="win5m">آخر 5 دقائق (60 قراءة)</option>
+          <option value="all" data-i18n="winAll">كل القراءات</option>
+        </select>
+
+        <button id="openImportBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition cursor-pointer">
+          <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+          <span data-i18n="importBtn">استيراد CSV</span>
+        </button>
+
+        <button id="openSettingsBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition cursor-pointer">
+          <i data-lucide="database" class="w-3.5 h-3.5 text-sky-400"></i>
+          <span data-i18n="influxBtn">InfluxDB</span>
+        </button>
+
+        <button id="langToggleBtn" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 transition cursor-pointer">
+          EN
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- Active Alert Banner -->
+    <div id="alertBanner" class="hidden rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-400 shrink-0"></i>
+        <div class="text-sm text-amber-100" id="alertBannerText"></div>
+      </div>
+      <button id="dismissAlertBtn" class="text-xs text-amber-300 hover:text-white px-2 py-1 rounded bg-amber-500/20 cursor-pointer" data-i18n="dismiss">تجاهل</button>
+    </div>
+
+    <!-- KPI Cards -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <!-- Temperature Card -->
+      <div class="glass-card rounded-2xl p-5 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-400" data-i18n="tempLabel">درجة الحرارة (DHT11)</span>
+          <span class="w-8 h-8 rounded-lg bg-rose-500/15 text-rose-400 flex items-center justify-center">
+            <i data-lucide="thermometer" class="w-4 h-4"></i>
+          </span>
+        </div>
+        <div class="my-3 flex items-baseline gap-2">
+          <span id="kpiTemp" class="text-3xl font-bold text-white tabular-nums">--</span>
+          <span class="text-sm text-slate-400">°C</span>
+          <span id="kpiTempDelta" class="text-xs font-medium px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">--</span>
+        </div>
+        <div class="flex items-center justify-between text-xs text-slate-400 border-t border-slate-800/80 pt-2.5">
+          <span id="kpiTempRange">Min: -- / Max: --</span>
+          <span id="kpiTempBadge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400">--</span>
+        </div>
+      </div>
+
+      <!-- Humidity Card -->
+      <div class="glass-card rounded-2xl p-5 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-400" data-i18n="humLabel">الرطوبة الجوية (DHT11)</span>
+          <span class="w-8 h-8 rounded-lg bg-sky-500/15 text-sky-400 flex items-center justify-center">
+            <i data-lucide="droplets" class="w-4 h-4"></i>
+          </span>
+        </div>
+        <div class="my-3 flex items-baseline gap-2">
+          <span id="kpiHum" class="text-3xl font-bold text-white tabular-nums">--</span>
+          <span class="text-sm text-slate-400">%</span>
+          <span id="kpiHumDelta" class="text-xs font-medium px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">--</span>
+        </div>
+        <div class="flex items-center justify-between text-xs text-slate-400 border-t border-slate-800/80 pt-2.5">
+          <span id="kpiHumRange">Min: -- / Max: --</span>
+          <span id="kpiHumBadge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-500/15 text-sky-400">--</span>
+        </div>
+      </div>
+
+      <!-- Soil Moisture Card -->
+      <div class="glass-card rounded-2xl p-5 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-400" data-i18n="soilLabel">رطوبة التربة (GPIO 34)</span>
+          <span class="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
+            <i data-lucide="waves" class="w-4 h-4"></i>
+          </span>
+        </div>
+        <div class="my-3 flex items-baseline gap-2">
+          <span id="kpiSoilPct" class="text-3xl font-bold text-white tabular-nums">--</span>
+          <span class="text-sm text-slate-400">%</span>
+          <span class="text-xs font-mono text-slate-400">ADC: <strong id="kpiSoilRaw" class="text-slate-200">--</strong></span>
+        </div>
+        <div class="flex items-center justify-between text-xs text-slate-400 border-t border-slate-800/80 pt-2.5">
+          <span id="kpiSoilRange">Raw: 0–4095</span>
+          <span id="kpiSoilBadge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400">--</span>
+        </div>
+      </div>
+
+      <!-- Device & Sync Card -->
+      <div class="glass-card rounded-2xl p-5 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-400" data-i18n="deviceLabel">حالة الجهاز والمزامنة</span>
+          <span class="w-8 h-8 rounded-lg bg-violet-500/15 text-violet-400 flex items-center justify-center">
+            <i data-lucide="cpu" class="w-4 h-4"></i>
+          </span>
+        </div>
+        <div class="my-3">
+          <div class="text-lg font-bold text-white font-mono">esp32-garden</div>
+          <div class="text-xs text-slate-400 mt-1">
+            <span data-i18n="lastSyncLabel">آخر تحديث:</span>
+            <span id="kpiLastSync" class="font-mono text-slate-200">--:--:--</span>
+          </div>
+        </div>
+        <div class="flex items-center justify-between text-xs text-slate-400 border-t border-slate-800/80 pt-2.5">
+          <span><span data-i18n="pointsCountLabel">القراءات:</span> <strong id="kpiCount" class="text-slate-200">0</strong></span>
+          <span class="font-mono text-[11px] text-slate-400">bucket: project</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Charts Grid -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- Temp & Humidity Chart -->
+      <div class="glass-card rounded-2xl p-5">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="text-sm font-bold text-white" data-i18n="chartEnvTitle">الحرارة والرطوبة الجوية</h2>
+            <p class="text-xs text-slate-400" data-i18n="chartEnvSub">قراءات حساس DHT11 (GPIO 4) بمرور الوقت</p>
+          </div>
+          <span class="text-[11px] font-mono px-2 py-1 rounded bg-slate-800 text-slate-300">environment</span>
+        </div>
+        <div class="relative h-72">
+          <canvas id="envChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Soil Moisture Chart -->
+      <div class="glass-card rounded-2xl p-5">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="text-sm font-bold text-white" data-i18n="chartSoilTitle">رطوبة التربة (soil_raw &amp; %)</h2>
+            <p class="text-xs text-slate-400" data-i18n="chartSoilSub">نسبة الرطوبة المحسوبة من قراءة ADC (GPIO 34)</p>
+          </div>
+          <span class="text-[11px] font-mono px-2 py-1 rounded bg-slate-800 text-slate-300">soil_raw</span>
+        </div>
+        <div class="relative h-72">
+          <canvas id="soilChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Simulator & Thresholds -->
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <!-- Quick Test / Simulator Controls -->
+      <div class="glass-card rounded-2xl p-5 lg:col-span-2 space-y-4">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-white" data-i18n="simTitle">محاكي الحساسات واختبار التنبيهات</h2>
+            <p class="text-xs text-slate-400" data-i18n="simSub">عدّل القيم أو جرّب سيناريو سريع لاختبار استجابة الداشبورد</p>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <button id="presetNormalBtn" class="px-2.5 py-1 rounded-lg text-xs bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 cursor-pointer" data-i18n="presetNormal">وضع مثالي</button>
+            <button id="presetDryBtn" class="px-2.5 py-1 rounded-lg text-xs bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 cursor-pointer" data-i18n="presetDry">تربة جافة</button>
+            <button id="presetHeatBtn" class="px-2.5 py-1 rounded-lg text-xs bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 cursor-pointer" data-i18n="presetHeat">موجة حر</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
+          <div class="bg-slate-900/70 rounded-xl p-3 border border-slate-800">
+            <div class="flex justify-between text-xs mb-2">
+              <span class="text-slate-300" data-i18n="simTemp">الحرارة (°C)</span>
+              <span id="simTempVal" class="font-mono font-bold text-rose-400">26.5°C</span>
+            </div>
+            <input id="simTempSlider" type="range" min="10" max="50" step="0.5" value="26.5" class="w-full accent-rose-500 cursor-pointer" />
+          </div>
+
+          <div class="bg-slate-900/70 rounded-xl p-3 border border-slate-800">
+            <div class="flex justify-between text-xs mb-2">
+              <span class="text-slate-300" data-i18n="simHum">الرطوبة (%)</span>
+              <span id="simHumVal" class="font-mono font-bold text-sky-400">58%</span>
+            </div>
+            <input id="simHumSlider" type="range" min="15" max="95" step="1" value="58" class="w-full accent-sky-500 cursor-pointer" />
+          </div>
+
+          <div class="bg-slate-900/70 rounded-xl p-3 border border-slate-800">
+            <div class="flex justify-between text-xs mb-2">
+              <span class="text-slate-300" data-i18n="simSoil">قراءة التربة (soil_raw)</span>
+              <span id="simSoilVal" class="font-mono font-bold text-emerald-400">1850</span>
+            </div>
+            <input id="simSoilSlider" type="range" min="800" max="3800" step="25" value="1850" class="w-full accent-emerald-500 cursor-pointer" />
+          </div>
+        </div>
+
+        <div class="flex justify-end">
+          <button id="injectPointBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white transition cursor-pointer">
+            <i data-lucide="plus-circle" class="w-4 h-4 text-emerald-400"></i>
+            <span data-i18n="injectBtn">إرسال قراءة فورية للوحة</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Alert Thresholds Card -->
+      <div class="glass-card rounded-2xl p-5 space-y-4">
+        <div>
+          <h2 class="text-sm font-bold text-white" data-i18n="threshTitle">حدود التنبيه</h2>
+          <p class="text-xs text-slate-400" data-i18n="threshSub">تحديد القيم التي يظهر عندها تحذير تلقائي</p>
+        </div>
+
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1" data-i18n="maxTempThresh">أقصى حرارة مسموحة (°C)</label>
+            <input id="threshMaxTemp" type="number" value="35" class="w-full px-3 py-1.5 rounded-lg text-sm bg-slate-900 border border-slate-700 text-white font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1" data-i18n="minSoilThresh">أقل رطوبة تربة مسموحة (%)</label>
+            <input id="threshMinSoil" type="number" value="30" class="w-full px-3 py-1.5 rounded-lg text-sm bg-slate-900 border border-slate-700 text-white font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Data Table -->
+    <section class="glass-card rounded-2xl p-5">
+      <div class="flex items-center justify-between flex-wrap gap-3 mb-4">
+        <div>
+          <h2 class="text-sm font-bold text-white" data-i18n="tableTitle">سجل القراءات الأخيرة</h2>
+          <p class="text-xs text-slate-400" data-i18n="tableSub">أحدث البيانات المسجلة من esp32-garden</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="exportCsvBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition cursor-pointer">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span data-i18n="exportBtn">تصدير CSV</span>
+          </button>
+          <button id="clearDataBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 transition cursor-pointer">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            <span data-i18n="clearBtn">مسح</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs text-right" id="readingsTable">
+          <thead class="text-slate-400 border-b border-slate-800">
+            <tr>
+              <th class="py-2.5 px-3 font-semibold" data-i18n="colTime">الوقت</th>
+              <th class="py-2.5 px-3 font-semibold" data-i18n="colTemp">الحرارة (°C)</th>
+              <th class="py-2.5 px-3 font-semibold" data-i18n="colHum">الرطوبة (%)</th>
+              <th class="py-2.5 px-3 font-semibold" data-i18n="colSoilRaw">soil_raw (ADC)</th>
+              <th class="py-2.5 px-3 font-semibold" data-i18n="colSoilPct">رطوبة التربة (%)</th>
+              <th class="py-2.5 px-3 font-semibold" data-i18n="colStatus">الحالة</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody" class="divide-y divide-slate-800/60"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- InfluxDB Settings Modal -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-card rounded-2xl max-w-lg w-full p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white" data-i18n="influxModalTitle">إعدادات الاتصال بـ InfluxDB Cloud</h3>
+        <button id="closeSettingsBtn" class="text-slate-400 hover:text-white cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <p class="text-xs text-slate-400 leading-relaxed" data-i18n="influxModalDesc">
+        تم تعبئة بيانات المشروع تلقائياً من كود ESP32. أضف الـ API Token للاتصال المباشر بقاعدة البيانات (أو استمر في وضع المحاكاة).
+      </p>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block text-slate-300 mb-1">InfluxDB URL</label>
+          <input id="cfgUrl" type="text" value="https://us-east-1-1.aws.cloud2.influxdata.com" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-mono" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-slate-300 mb-1">Org ID</label>
+            <input id="cfgOrg" type="text" value="43ce2402976ec2ee" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-mono" />
+          </div>
+          <div>
+            <label class="block text-slate-300 mb-1">Bucket</label>
+            <input id="cfgBucket" type="text" value="project" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-mono" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-slate-300 mb-1">API Token</label>
+          <input id="cfgToken" type="password" placeholder="Paste your InfluxDB Read Token..." class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-mono" />
+        </div>
+        <div class="grid grid-cols-2 gap-3 pt-1">
+          <div>
+            <label class="block text-slate-300 mb-1" data-i18n="calDry">قيمة التربة الجافة (ADC Dry)</label>
+            <input id="cfgDryAdc" type="number" value="3500" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-mono" />
+          </div>
+          <div>
+            <label class="block text-slate-300 mb-1" data-i18n="calWet">قيمة التربة الرطبة (ADC Wet)</label>
+            <input id="cfgWetAdc" type="number" value="1200" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-mono" />
+          </div>
+        </div>
+      </div>
+
+      <div id="influxErrorBox" class="hidden text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg p-2.5"></div>
+
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button id="useSimModeBtn" class="px-3 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer" data-i18n="useSimBtn">استخدام المحاكاة</button>
+        <button id="connectInfluxBtn" class="px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer" data-i18n="connectBtn">حفظ واتصال</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CSV/JSON Import Modal -->
+  <div id="importModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-card rounded-2xl max-w-lg w-full p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white" data-i18n="importModalTitle">استيراد بيانات (CSV / JSON)</h3>
+        <button id="closeImportBtn" class="text-slate-400 hover:text-white cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <p class="text-xs text-slate-400" data-i18n="importModalDesc">
+        ارفع ملف CSV أو JSON يحتوي على أعمدة temperature, humidity, soil_raw (مثل الملفات المصدرة من InfluxDB).
+      </p>
+      <input id="fileInput" type="file" accept=".csv,.json" class="block w-full text-xs text-slate-300 file:ml-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-600 file:text-white hover:file:bg-emerald-500 cursor-pointer" />
+      <div class="flex justify-end gap-2">
+        <button id="closeImportFooterBtn" class="px-3 py-2 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer" data-i18n="closeBtn">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const i18n = {
+      ar: {
+        appTitle: "لوحة تحكم الحديقة الذكية",
+        statusSim: "محاكاة حية (كل 5 ثوانٍ)",
+        statusPaused: "متوقف مؤقتاً",
+        statusInflux: "متصل بـ InfluxDB Cloud",
+        statusCsv: "بيانات مستوردة (CSV/JSON)",
+        pauseBtn: "إيقاف مؤقت",
+        resumeBtn: "تشغيل",
+        win1m: "آخر دقيقة (12 قراءة)",
+        win2m: "آخر دقيقتين (30 قراءة)",
+        win5m: "آخر 5 دقائق (60 قراءة)",
+        winAll: "كل القراءات",
+        importBtn: "استيراد CSV",
+        influxBtn: "InfluxDB",
+        dismiss: "تجاهل",
+        tempLabel: "درجة الحرارة (DHT11)",
+        humLabel: "الرطوبة الجوية (DHT11)",
+        soilLabel: "رطوبة التربة (GPIO 34)",
+        deviceLabel: "حالة الجهاز والمزامنة",
+        lastSyncLabel: "آخر تحديث:",
+        pointsCountLabel: "القراءات:",
+        chartEnvTitle: "الحرارة والرطوبة الجوية",
+        chartEnvSub: "قراءات حساس DHT11 (GPIO 4) بمرور الوقت",
+        chartSoilTitle: "رطوبة التربة (soil_raw & %)",
+        chartSoilSub: "نسبة الرطوبة المحسوبة من قراءة ADC (GPIO 34)",
+        simTitle: "محاكي الحساسات واختبار التنبيهات",
+        simSub: "عدّل القيم أو جرّب سيناريو سريع لاختبار استجابة الداشبورد",
+        presetNormal: "وضع مثالي",
+        presetDry: "تربة جافة",
+        presetHeat: "موجة حر",
+        simTemp: "الحرارة (°C)",
+        simHum: "الرطوبة (%)",
+        simSoil: "قراءة التربة (soil_raw)",
+        injectBtn: "إرسال قراءة فورية للوحة",
+        threshTitle: "حدود التنبيه",
+        threshSub: "تحديد القيم التي يظهر عندها تحذير تلقائي",
+        maxTempThresh: "أقصى حرارة مسموحة (°C)",
+        minSoilThresh: "أقل رطوبة تربة مسموحة (%)",
+        tableTitle: "سجل القراءات الأخيرة",
+        tableSub: "أحدث البيانات المسجلة من esp32-garden",
+        exportBtn: "تصدير CSV",
+        clearBtn: "مسح",
+        colTime: "الوقت",
+        colTemp: "الحرارة (°C)",
+        colHum: "الرطوبة (%)",
+        colSoilRaw: "soil_raw (ADC)",
+        colSoilPct: "رطوبة التربة (%)",
+        colStatus: "الحالة",
+        influxModalTitle: "إعدادات الاتصال بـ InfluxDB Cloud",
+        influxModalDesc: "تم تعبئة بيانات المشروع تلقائياً من كود ESP32. أضف الـ API Token للاتصال المباشر بقاعدة البيانات (أو استمر في وضع المحاكاة).",
+        calDry: "قيمة التربة الجافة (ADC Dry)",
+        calWet: "قيمة التربة الرطبة (ADC Wet)",
+        useSimBtn: "استخدام المحاكاة",
+        connectBtn: "حفظ واتصال",
+        importModalTitle: "استيراد بيانات (CSV / JSON)",
+        importModalDesc: "ارفع ملف CSV أو JSON يحتوي على أعمدة temperature, humidity, soil_raw (مثل الملفات المصدرة من InfluxDB).",
+        closeBtn: "إغلاق",
+        okBadge: "طبيعي",
+        highTempBadge: "حرارة مرتفعة",
+        drySoilBadge: "تربة جافة",
+        wetSoilBadge: "تربة مشبعة",
+        alertHighTemp: "تنبيه: درجة الحرارة تخطت الحد المسموح",
+        alertLowSoil: "تنبيه: رطوبة التربة منخفضة وتحتاج للري"
+      },
+      en: {
+        appTitle: "Smart Garden IoT Dashboard",
+        statusSim: "Live Simulation (5s interval)",
+        statusPaused: "Paused",
+        statusInflux: "Connected to InfluxDB Cloud",
+        statusCsv: "Imported Dataset (CSV/JSON)",
+        pauseBtn: "Pause",
+        resumeBtn: "Resume",
+        win1m: "Last 1m (12 pts)",
+        win2m: "Last 2.5m (30 pts)",
+        win5m: "Last 5m (60 pts)",
+        winAll: "All Points",
+        importBtn: "Import CSV",
+        influxBtn: "InfluxDB",
+        dismiss: "Dismiss",
+        tempLabel: "Temperature (DHT11)",
+        humLabel: "Air Humidity (DHT11)",
+        soilLabel: "Soil Moisture (GPIO 34)",
+        deviceLabel: "Device & Sync Status",
+        lastSyncLabel: "Last Sync:",
+        pointsCountLabel: "Points:",
+        chartEnvTitle: "Temperature & Air Humidity",
+        chartEnvSub: "DHT11 sensor (GPIO 4) readings over time",
+        chartSoilTitle: "Soil Moisture (soil_raw & %)",
+        chartSoilSub: "Calculated moisture % from 12-bit ADC (GPIO 34)",
+        simTitle: "Sensor Simulator & Alert Tester",
+        simSub: "Adjust sliders or trigger a preset to test dashboard behavior",
+        presetNormal: "Optimal",
+        presetDry: "Dry Soil",
+        presetHeat: "Heatwave",
+        simTemp: "Temperature (°C)",
+        simHum: "Humidity (%)",
+        simSoil: "Soil Raw (ADC)",
+        injectBtn: "Send Reading Now",
+        threshTitle: "Alert Thresholds",
+        threshSub: "Set limits for automatic warning banners",
+        maxTempThresh: "Max Temperature (°C)",
+        minSoilThresh: "Min Soil Moisture (%)",
+        tableTitle: "Recent Telemetry Log",
+        tableSub: "Latest recorded points from esp32-garden",
+        exportBtn: "Export CSV",
+        clearBtn: "Clear",
+        colTime: "Time",
+        colTemp: "Temp (°C)",
+        colHum: "Humidity (%)",
+        colSoilRaw: "soil_raw (ADC)",
+        colSoilPct: "Soil Moisture (%)",
+        colStatus: "Status",
+        influxModalTitle: "InfluxDB Cloud Connection",
+        influxModalDesc: "Project details are pre-filled from your ESP32 sketch. Enter your API Token to query live data (or stay in Simulation Mode).",
+        calDry: "Dry Soil Calibration (ADC)",
+        calWet: "Wet Soil Calibration (ADC)",
+        useSimBtn: "Use Simulation",
+        connectBtn: "Save & Connect",
+        importModalTitle: "Import Telemetry (CSV / JSON)",
+        importModalDesc: "Upload a CSV or JSON file with temperature, humidity, and soil_raw fields (e.g., InfluxDB export).",
+        closeBtn: "Close",
+        okBadge: "Optimal",
+        highTempBadge: "High Temp",
+        drySoilBadge: "Needs Water",
+        wetSoilBadge: "Saturated",
+        alertHighTemp: "Alert: Temperature exceeded threshold",
+        alertLowSoil: "Alert: Soil moisture is below threshold"
+      }
+    };
+
+    const state = {
+      lang: "ar",
+      mode: "sim",
+      isStreaming: true,
+      windowSize: "30",
+      readings: [],
+      alertDismissed: false,
+      dryAdc: 3500,
+      wetAdc: 1200,
+      influx: {
+        url: "https://us-east-1-1.aws.cloud2.influxdata.com",
+        org: "43ce2402976ec2ee",
+        bucket: "project",
+        token: ""
+      },
+      simTarget: { temp: 26.5, hum: 58, soilRaw: 1850 }
+    };
+
+    let streamTimer = null;
+    let envChart = null;
+    let soilChart = null;
+
+    function rawToMoisturePct(raw) {
+      const dry = state.dryAdc;
+      const wet = state.wetAdc;
+      if (dry === wet) return 50;
+      const pct = ((dry - raw) / (dry - wet)) * 100;
+      return Math.max(0, Math.min(100, Math.round(pct)));
+    }
+
+    function formatTime(ts) {
+      const d = new Date(ts);
+      return d.toLocaleTimeString("en-GB", { hour12: false });
+    }
+
+    function showToast(msg, type = "info") {
+      const container = document.getElementById("toastContainer");
+      const el = document.createElement("div");
+      const colors = type === "error"
+        ? "bg-rose-950/90 border-rose-500/50 text-rose-200"
+        : "bg-slate-900/95 border-emerald-500/40 text-emerald-200";
+      el.className = `px-3.5 py-2.5 rounded-xl border text-xs shadow-lg backdrop-blur-md transition-opacity duration-300 ${colors}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = "0";
+        setTimeout(() => el.remove(), 300);
+      }, 3200);
+    }
+
+    function seedInitialData() {
+      const now = Date.now();
+      let t = 25.8, h = 60, s = 1900;
+      for (let i = 19; i >= 0; i--) {
+        t = +(t + (Math.random() - 0.48) * 0.4).toFixed(1);
+        h = Math.round(Math.max(30, Math.min(85, h + (Math.random() - 0.5) * 2)));
+        s = Math.round(Math.max(1200, Math.min(3400, s + (Math.random() - 0.5) * 60)));
+        state.readings.push({
+          ts: now - i * 5000,
+          temperature: t,
+          humidity: h,
+          soil_raw: s
+        });
+      }
+    }
+
+    function initCharts() {
+      Chart.defaults.color = "#94a3b8";
+      Chart.defaults.borderColor = "rgba(51, 65, 85, 0.45)";
+
+      const envCtx = document.getElementById("envChart").getContext("2d");
+      envChart = new Chart(envCtx, {
+        type: "line",
+        data: {
+          labels: [],
+          datasets: [
+            {
+              label: "Temp (°C)",
+              data: [],
+              borderColor: "#fb7185",
+              backgroundColor: "rgba(251, 113, 133, 0.12)",
+              borderWidth: 2,
+              tension: 0.35,
+              fill: true,
+              yAxisID: "y"
+            },
+            {
+              label: "Humidity (%)",
+              data: [],
+              borderColor: "#38bdf8",
+              backgroundColor: "rgba(56, 189, 248, 0.08)",
+              borderWidth: 2,
+              tension: 0.35,
+              fill: true,
+              yAxisID: "y1"
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            legend: { position: "top", labels: { boxWidth: 12, usePointStyle: true } }
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { maxTicksLimit: 7 } },
+            y: {
+              type: "linear",
+              position: "left",
+              suggestedMin: 15,
+              suggestedMax: 42,
+              title: { display: true, text: "°C" }
+            },
+            y1: {
+              type: "linear",
+              position: "right",
+              suggestedMin: 20,
+              suggestedMax: 95,
+              grid: { drawOnChartArea: false },
+              title: { display: true, text: "%" }
+            }
+          }
+        }
+      });
+
+      const soilCtx = document.getElementById("soilChart").getContext("2d");
+      soilChart = new Chart(soilCtx, {
+        type: "line",
+        data: {
+          labels: [],
+          datasets: [
+            {
+              label: "Soil Moisture (%)",
+              data: [],
+              borderColor: "#10b981",
+              backgroundColor: "rgba(16, 185, 129, 0.16)",
+              borderWidth: 2.2,
+              tension: 0.35,
+              fill: true
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            legend: { position: "top", labels: { boxWidth: 12, usePointStyle: true } }
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { maxTicksLimit: 7 } },
+            y: { min: 0, max: 100, title: { display: true, text: "%" } }
+          }
+        }
+      });
+    }
+
+    function getVisibleReadings() {
+      if (state.windowSize === "all") return state.readings;
+      const n = parseInt(state.windowSize, 10) || 30;
+      return state.readings.slice(-n);
+    }
+
+    function render() {
+      const dict = i18n[state.lang];
+      const visible = getVisibleReadings();
+      const latest = visible[visible.length - 1];
+      const prev = visible.length > 1 ? visible[visible.length - 2] : latest;
+
+      const statusDot = document.getElementById("statusDot");
+      const statusText = document.getElementById("statusText");
+      if (state.mode === "influx" && state.isStreaming) {
+        statusDot.className = "inline-block w-2 h-2 rounded-full bg-sky-400 animate-pulse";
+        statusText.textContent = dict.statusInflux;
+      } else if (state.mode === "csv") {
+        statusDot.className = "inline-block w-2 h-2 rounded-full bg-violet-400";
+        statusText.textContent = dict.statusCsv;
+      } else if (state.isStreaming) {
+        statusDot.className = "inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse";
+        statusText.textContent = dict.statusSim;
+      } else {
+        statusDot.className = "inline-block w-2 h-2 rounded-full bg-amber-400";
+        statusText.textContent = dict.statusPaused;
+      }
+
+      if (!latest) {
+        document.getElementById("kpiTemp").textContent = "--";
+        document.getElementById("kpiHum").textContent = "--";
+        document.getElementById("kpiSoilPct").textContent = "--";
+        document.getElementById("kpiSoilRaw").textContent = "--";
+        document.getElementById("kpiCount").textContent = "0";
+        document.getElementById("tableBody").innerHTML = "";
+        envChart.data.labels = [];
+        envChart.data.datasets[0].data = [];
+        envChart.data.datasets[1].data = [];
+        envChart.update("none");
+        soilChart.data.labels = [];
+        soilChart.data.datasets[0].data = [];
+        soilChart.update("none");
+        return;
+      }
+
+      const temps = visible.map(r => r.temperature);
+      const hums = visible.map(r => r.humidity);
+      const soilPct = rawToMoisturePct(latest.soil_raw);
+
+      const dTemp = +(latest.temperature - prev.temperature).toFixed(1);
+      const dHum = Math.round(latest.humidity - prev.humidity);
+
+      document.getElementById("kpiTemp").textContent = latest.temperature.toFixed(1);
+      document.getElementById("kpiTempDelta").textContent = (dTemp >= 0 ? "+" : "") + dTemp + "°";
+      document.getElementById("kpiTempRange").textContent = `Min: ${Math.min(...temps).toFixed(1)}° / Max: ${Math.max(...temps).toFixed(1)}°`;
+
+      document.getElementById("kpiHum").textContent = Math.round(latest.humidity);
+      document.getElementById("kpiHumDelta").textContent = (dHum >= 0 ? "+" : "") + dHum + "%";
+      document.getElementById("kpiHumRange").textContent = `Min: ${Math.round(Math.min(...hums))}% / Max: ${Math.round(Math.max(...hums))}%`;
+
+      document.getElementById("kpiSoilPct").textContent = soilPct;
+      document.getElementById("kpiSoilRaw").textContent = latest.soil_raw;
+      document.getElementById("kpiLastSync").textContent = formatTime(latest.ts);
+      document.getElementById("kpiCount").textContent = state.readings.length;
+
+      const maxTemp = parseFloat(document.getElementById("threshMaxTemp").value) || 35;
+      const minSoil = parseFloat(document.getElementById("threshMinSoil").value) || 30;
+
+      const tempBadge = document.getElementById("kpiTempBadge");
+      if (latest.temperature > maxTemp) {
+        tempBadge.textContent = dict.highTempBadge;
+        tempBadge.className = "px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/20 text-rose-300";
+      } else {
+        tempBadge.textContent = dict.okBadge;
+        tempBadge.className = "px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400";
+      }
+
+      document.getElementById("kpiHumBadge").textContent = dict.okBadge;
+
+      const soilBadge = document.getElementById("kpiSoilBadge");
+      if (soilPct < minSoil) {
+        soilBadge.textContent = dict.drySoilBadge;
+        soilBadge.className = "px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-300";
+      } else if (soilPct > 85) {
+        soilBadge.textContent = dict.wetSoilBadge;
+        soilBadge.className = "px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-500/20 text-sky-300";
+      } else {
+        soilBadge.textContent = dict.okBadge;
+        soilBadge.className = "px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400";
+      }
+
+      const alerts = [];
+      if (latest.temperature > maxTemp) alerts.push(`${dict.alertHighTemp} (${latest.temperature.toFixed(1)}°C > ${maxTemp}°C)`);
+      if (soilPct < minSoil) alerts.push(`${dict.alertLowSoil} (${soilPct}% < ${minSoil}%)`);
+
+      const banner = document.getElementById("alertBanner");
+      if (alerts.length > 0 && !state.alertDismissed) {
+        document.getElementById("alertBannerText").textContent = alerts.join(" • ");
+        banner.classList.remove("hidden");
+      } else {
+        banner.classList.add("hidden");
+      }
+
+      const labels = visible.map(r => formatTime(r.ts));
+      envChart.data.labels = labels;
+      envChart.data.datasets[0].data = visible.map(r => r.temperature);
+      envChart.data.datasets[1].data = visible.map(r => r.humidity);
+      envChart.update("none");
+
+      soilChart.data.labels = labels;
+      soilChart.data.datasets[0].data = visible.map(r => rawToMoisturePct(r.soil_raw));
+      soilChart.update("none");
+
+      const tbody = document.getElementById("tableBody");
+      const rows = visible.slice(-10).reverse().map(r => {
+        const mPct = rawToMoisturePct(r.soil_raw);
+        const isWarn = r.temperature > maxTemp || mPct < minSoil;
+        const badge = isWarn
+          ? `<span class="px-2 py-0.5 rounded-full text-[10px] bg-amber-500/15 text-amber-300">${r.temperature > maxTemp ? dict.highTempBadge : dict.drySoilBadge}</span>`
+          : `<span class="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/15 text-emerald-400">${dict.okBadge}</span>`;
+        return `
+          <tr class="hover:bg-slate-800/40 transition">
+            <td class="py-2 px-3 font-mono text-slate-300">${formatTime(r.ts)}</td>
+            <td class="py-2 px-3 font-mono text-rose-300">${r.temperature.toFixed(1)}</td>
+            <td class="py-2 px-3 font-mono text-sky-300">${Math.round(r.humidity)}</td>
+            <td class="py-2 px-3 font-mono text-slate-300">${r.soil_raw}</td>
+            <td class="py-2 px-3 font-mono text-emerald-300">${mPct}%</td>
+            <td class="py-2 px-3">${badge}</td>
+          </tr>
+        `;
+      }).join("");
+      tbody.innerHTML = rows;
+    }
+
+    function generateSimulatedPoint() {
+      const last = state.readings[state.readings.length - 1] || { temperature: 26, humidity: 58, soil_raw: 1850 };
+      const target = state.simTarget;
+      const nextTemp = +(last.temperature + (target.temp - last.temperature) * 0.25 + (Math.random() - 0.5) * 0.4).toFixed(1);
+      const nextHum = Math.round(Math.max(15, Math.min(95, last.humidity + (target.hum - last.humidity) * 0.25 + (Math.random() - 0.5) * 2)));
+      const nextSoil = Math.round(Math.max(800, Math.min(3900, last.soil_raw + (target.soilRaw - last.soil_raw) * 0.25 + (Math.random() - 0.5) * 50)));
+      state.readings.push({
+        ts: Date.now(),
+        temperature: nextTemp,
+        humidity: nextHum,
+        soil_raw: nextSoil
+      });
+      if (state.readings.length > 300) state.readings.shift();
+      state.alertDismissed = false;
+      render();
+    }
+
+    async function fetchInfluxData() {
+      const { url, org, bucket, token } = state.influx;
+      if (!token) return;
+      const flux = `from(bucket: "${bucket}")
+  |> range(start: -30m)
+  |> filter(fn: (r) => r._measurement == "environment" and r.device == "esp32-garden")
+  |> pivot(rowKey:["_time"], columnKey: ["_field"], valueColumn: "_value")
+  |> sort(columns: ["_time"])`;
+
+      try {
+        const res = await fetch(`${url.replace(/\/$/, "")}/api/v2/query?org=${encodeURIComponent(org)}`, {
+          method: "POST",
+          headers: {
+            "Authorization": `Token ${token}`,
+            "Content-Type": "application/vnd.flux",
+            "Accept": "application/csv"
+          },
+          body: flux
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const csvText = await res.text();
+        const parsed = parseCsvTelemetry(csvText);
+        if (parsed.length > 0) {
+          state.readings = parsed;
+          render();
+        }
+        document.getElementById("influxErrorBox").classList.add("hidden");
+      } catch (err) {
+        const box = document.getElementById("influxErrorBox");
+        box.textContent = `Connection error: ${err.message}. Falling back to simulation.`;
+        box.classList.remove("hidden");
+        showToast(`InfluxDB error: ${err.message}`, "error");
+        state.mode = "sim";
+        render();
+      }
+    }
+
+    function parseCsvTelemetry(text) {
+      const lines = text.split(/\r?\n/).filter(l => l.trim() && !l.startsWith("#"));
+      if (lines.length < 2) return [];
+      const headers = lines[0].split(",").map(h => h.trim().replace(/^"|"$/g, ""));
+      const idxTime = headers.findIndex(h => h === "_time" || h === "time" || h === "timestamp");
+      const idxTemp = headers.findIndex(h => h === "temperature" || h === "temp");
+      const idxHum = headers.findIndex(h => h === "humidity" || h === "hum");
+      const idxSoil = headers.findIndex(h => h === "soil_raw" || h === "soil");
+      if (idxTemp === -1 && idxHum === -1 && idxSoil === -1) return [];
+
+      const out = [];
+      for (let i = 1; i < lines.length; i++) {
+        const cols = lines[i].split(",").map(c => c.trim().replace(/^"|"$/g, ""));
+        const t = idxTemp !== -1 ? parseFloat(cols[idxTemp]) : NaN;
+        const h = idxHum !== -1 ? parseFloat(cols[idxHum]) : NaN;
+        const s = idxSoil !== -1 ? parseInt(cols[idxSoil], 10) : NaN;
+        if (isNaN(t) && isNaN(h) && isNaN(s)) continue;
+        const tsVal = idxTime !== -1 && cols[idxTime] ? Date.parse(cols[idxTime]) : NaN;
+        out.push({
+          ts: isNaN(tsVal) ? Date.now() - (lines.length - i) * 5000 : tsVal,
+          temperature: isNaN(t) ? 25 : t,
+          humidity: isNaN(h) ? 55 : h,
+          soil_raw: isNaN(s) ? 1800 : s
+        });
+      }
+      return out;
+    }
+
+    function startLoop() {
+      if (streamTimer) clearInterval(streamTimer);
+      streamTimer = setInterval(() => {
+        if (!state.isStreaming) return;
+        if (state.mode === "influx") {
+          fetchInfluxData();
+        } else if (state.mode === "sim") {
+          generateSimulatedPoint();
+        }
+      }, 5000);
+    }
+
+    function applyLanguage(lang) {
+      state.lang = lang;
+      const html = document.documentElement;
+      html.lang = lang;
+      html.dir = lang === "ar" ? "rtl" : "ltr";
+      document.getElementById("langToggleBtn").textContent = lang === "ar" ? "EN" : "AR";
+      document.getElementById("readingsTable").className = lang === "ar" ? "w-full text-xs text-right" : "w-full text-xs text-left";
+
+      const dict = i18n[lang];
+      document.querySelectorAll("[data-i18n]").forEach(el => {
+        const key = el.getAttribute("data-i18n");
+        if (dict[key]) el.textContent = dict[key];
+      });
+      document.getElementById("streamLabel").textContent = state.isStreaming ? dict.pauseBtn : dict.resumeBtn;
+      render();
+    }
+
+    function bindEvents() {
+      document.getElementById("toggleStreamBtn").addEventListener("click", () => {
+        state.isStreaming = !state.isStreaming;
+        const dict = i18n[state.lang];
+        document.getElementById("streamLabel").textContent = state.isStreaming ? dict.pauseBtn : dict.resumeBtn;
+        const icon = document.getElementById("streamIcon");
+        icon.setAttribute("data-lucide", state.isStreaming ? "pause" : "play");
+        lucide.createIcons();
+        render();
+      });
+
+      document.getElementById("windowSelect").addEventListener("change", (e) => {
+        state.windowSize = e.target.value;
+        render();
+      });
+
+      document.getElementById("langToggleBtn").addEventListener("click", () => {
+        applyLanguage(state.lang === "ar" ? "en" : "ar");
+      });
+
+      document.getElementById("dismissAlertBtn").addEventListener("click", () => {
+        state.alertDismissed = true;
+        render();
+      });
+
+      const tSlider = document.getElementById("simTempSlider");
+      const hSlider = document.getElementById("simHumSlider");
+      const sSlider = document.getElementById("simSoilSlider");
+
+      tSlider.addEventListener("input", () => {
+        state.simTarget.temp = parseFloat(tSlider.value);
+        document.getElementById("simTempVal").textContent = `${state.simTarget.temp}°C`;
+      });
+      hSlider.addEventListener("input", () => {
+        state.simTarget.hum = parseInt(hSlider.value, 10);
+        document.getElementById("simHumVal").textContent = `${state.simTarget.hum}%`;
+      });
+      sSlider.addEventListener("input", () => {
+        state.simTarget.soilRaw = parseInt(sSlider.value, 10);
+        document.getElementById("simSoilVal").textContent = state.simTarget.soilRaw;
+      });
+
+      function injectManualPoint() {
+        state.readings.push({
+          ts: Date.now(),
+          temperature: state.simTarget.temp,
+          humidity: state.simTarget.hum,
+          soil_raw: state.simTarget.soilRaw
+        });
+        state.alertDismissed = false;
+        render();
+      }
+
+      document.getElementById("presetNormalBtn").addEventListener("click", () => {
+        tSlider.value = 26; hSlider.value = 60; sSlider.value = 1800;
+        tSlider.dispatchEvent(new Event("input"));
+        hSlider.dispatchEvent(new Event("input"));
+        sSlider.dispatchEvent(new Event("input"));
+        injectManualPoint();
+      });
+      document.getElementById("presetDryBtn").addEventListener("click", () => {
+        tSlider.value = 30; hSlider.value = 40; sSlider.value = 3300;
+        tSlider.dispatchEvent(new Event("input"));
+        hSlider.dispatchEvent(new Event("input"));
+        sSlider.dispatchEvent(new Event("input"));
+        injectManualPoint();
+      });
+      document.getElementById("presetHeatBtn").addEventListener("click", () => {
+        tSlider.value = 39.5; hSlider.value = 28; sSlider.value = 2700;
+        tSlider.dispatchEvent(new Event("input"));
+        hSlider.dispatchEvent(new Event("input"));
+        sSlider.dispatchEvent(new Event("input"));
+        injectManualPoint();
+      });
+
+      document.getElementById("injectPointBtn").addEventListener("click", injectManualPoint);
+      document.getElementById("threshMaxTemp").addEventListener("input", render);
+      document.getElementById("threshMinSoil").addEventListener("input", render);
+
+      document.getElementById("exportCsvBtn").addEventListener("click", () => {
+        if (!state.readings.length) return;
+        const header = "timestamp,device,temperature,humidity,soil_raw,soil_moisture_pct\n";
+        const body = state.readings.map(r =>
+          `${new Date(r.ts).toISOString()},esp32-garden,${r.temperature},${r.humidity},${r.soil_raw},${rawToMoisturePct(r.soil_raw)}`
+        ).join("\n");
+        const blob = new Blob([header + body], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "esp32_garden_telemetry.csv";
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+
+      document.getElementById("clearDataBtn").addEventListener("click", () => {
+        state.readings = [];
+        render();
+      });
+
+      const settingsModal = document.getElementById("settingsModal");
+      document.getElementById("openSettingsBtn").addEventListener("click", () => settingsModal.classList.remove("hidden"));
+      document.getElementById("closeSettingsBtn").addEventListener("click", () => settingsModal.classList.add("hidden"));
+      document.getElementById("useSimModeBtn").addEventListener("click", () => {
+        state.dryAdc = parseInt(document.getElementById("cfgDryAdc").value, 10) || 3500;
+        state.wetAdc = parseInt(document.getElementById("cfgWetAdc").value, 10) || 1200;
+        state.mode = "sim";
+        state.isStreaming = true;
+        settingsModal.classList.add("hidden");
+        render();
+      });
+      document.getElementById("connectInfluxBtn").addEventListener("click", async () => {
+        state.influx.url = document.getElementById("cfgUrl").value.trim();
+        state.influx.org = document.getElementById("cfgOrg").value.trim();
+        state.influx.bucket = document.getElementById("cfgBucket").value.trim();
+        state.influx.token = document.getElementById("cfgToken").value.trim();
+        state.dryAdc = parseInt(document.getElementById("cfgDryAdc").value, 10) || 3500;
+        state.wetAdc = parseInt(document.getElementById("cfgWetAdc").value, 10) || 1200;
+        if (!state.influx.token) {
+          showToast("Please enter an InfluxDB API Token", "error");
+          return;
+        }
+        state.mode = "influx";
+        state.isStreaming = true;
+        await fetchInfluxData();
+        if (state.mode === "influx") {
+          settingsModal.classList.add("hidden");
+          showToast("Connected to InfluxDB Cloud");
+        }
+      });
+
+      const importModal = document.getElementById("importModal");
+      document.getElementById("openImportBtn").addEventListener("click", () => importModal.classList.remove("hidden"));
+      document.getElementById("closeImportBtn").addEventListener("click", () => importModal.classList.add("hidden"));
+      document.getElementById("closeImportFooterBtn").addEventListener("click", () => importModal.classList.add("hidden"));
+
+      document.getElementById("fileInput").addEventListener("change", (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          try {
+            let parsed = [];
+            if (file.name.endsWith(".json")) {
+              const json = JSON.parse(ev.target.result);
+              const arr = Array.isArray(json) ? json : (json.data || []);
+              parsed = arr.map(r => ({
+                ts: r.ts || (r.timestamp ? Date.parse(r.timestamp) : Date.now()),
+                temperature: parseFloat(r.temperature ?? r.temp ?? 25),
+                humidity: parseFloat(r.humidity ?? r.hum ?? 55),
+                soil_raw: parseInt(r.soil_raw ?? r.soil ?? 1800, 10)
+              }));
+            } else {
+              parsed = parseCsvTelemetry(ev.target.result);
+            }
+            if (parsed.length === 0) throw new Error("No valid rows found");
+            state.readings = parsed;
+            state.mode = "csv";
+            state.isStreaming = false;
+            importModal.classList.add("hidden");
+            render();
+            showToast(`Loaded ${parsed.length} points`);
+          } catch (err) {
+            showToast(`Import failed: ${err.message}`, "error");
+          }
+        };
+        reader.readAsText(file);
+      });
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      lucide.createIcons();
+      seedInitialData();
+      initCharts();
+      bindEvents();
+      render();
+      startLoop();
+    });
+  </script>
+</body>
+</html>
