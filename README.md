@@ -10,6 +10,9 @@ readings to InfluxDB Cloud, plus a single-file HTML dashboard that shows them.
 
 Nothing is hosted. The HTML file is opened locally in a browser, and it shows
 live data only when it can reach your InfluxDB (or when you feed it a file).
+
+Full write-up of the firmware, the dashboard internals and the limits:
+[DETAILS.md](DETAILS.md).
 Without that it runs on simulated readings, which is what it does by default.
 
 ## Hardware and pins
